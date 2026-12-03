@@ -1,0 +1,10 @@
+services:
+  sniper:
+    build: .
+    env_file: .env
+    volumes:
+      - sniper-data:/data   # remembers that a server was created
+    restart: on-failure     # restarts after crashes, NOT after a clean exit (success)
+
+volumes:
+  sniper-data:
