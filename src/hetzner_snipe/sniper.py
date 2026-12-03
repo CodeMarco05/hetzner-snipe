@@ -29,6 +29,7 @@ SERVER_TYPES = env_list("SERVER_TYPES", "cax11 cx33 cax21 cx43")  # priority ord
 LOCATIONS = env_list("LOCATIONS", "nbg1")                          # priority order
 IMAGE = os.environ.get("IMAGE", "ubuntu-24.04")
 SSH_KEYS = env_list("SSH_KEYS", "")                                # names of keys in your project
+COUNT = int(os.environ.get("COUNT", "5"))                          # how many servers to create in total
 SERVER_NAME_PREFIX = os.environ.get("SERVER_NAME_PREFIX", "snipe")
 CHECK_INTERVAL = float(os.environ.get("CHECK_INTERVAL", "10"))     # seconds between checks
 JITTER = float(os.environ.get("JITTER", "2"))                      # random extra seconds
@@ -105,7 +106,7 @@ def existing_servers():
 
 
 def create(server_type, location):
-    name = f"{SERVER_NAME_PREFIX}-{server_type}-{int(time.time())}"
+    name = f"{SERVER_NAME_PREFIX}-{server_type}-{int(time.time())}-{random.randrange(1000, 9999)}"
     body = {
         "name": name,
         "server_type": server_type,
@@ -125,12 +126,12 @@ def main():
     if not SSH_KEYS:
         log("no SSH_KEYS set: Hetzner will email you a root password after creation")
 
-    # Safety: never create a second server after one was already created.
+    # Safety: once COUNT servers exist and were reported, never create more.
     if os.path.exists(STATE_FILE):
-        log(f"{STATE_FILE} exists -> a server was already created. Delete it to snipe again.")
+        log(f"{STATE_FILE} exists -> already done. Delete it to snipe again.")
         sys.exit(0)
 
-    log(f"watching {SERVER_TYPES} in {LOCATIONS} every ~{CHECK_INTERVAL}s (dry_run={DRY_RUN})")
+    log(f"want {COUNT} server(s) from {SERVER_TYPES} in {LOCATIONS} every ~{CHECK_INTERVAL}s (dry_run={DRY_RUN})")
 
     while True:
         try:
@@ -141,28 +142,8 @@ def main():
                 log(f"check OK: IN STOCK {combos}")
                 if DRY_RUN:
                     log("DRY_RUN=true, not creating anything")
-                else:
-                    if existing_servers():
-                        notify("A sniper server already exists in the project. Stopping.")
-                        sys.exit(0)
-                    for server_type, location in combos:
-                        try:
-                            server = create(server_type, location)
-                        except ApiError as e:
-                            # e.g. resource_unavailable (someone was faster) -> try next one
-                            log(f"CREATE FAILED {server_type}@{location}: {e}")
-                            continue
-                        except Exception as e:
-                            # Timeout etc.: the server MIGHT exist. Do not retry blindly.
-                            notify(f"Create {server_type}@{location} uncertain ({e}). Check the console!")
-                            sys.exit(4)
-                        ip = server["public_net"]["ipv4"]["ip"]
-                        os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
-                        with open(STATE_FILE, "w") as f:
-                            json.dump(server, f, indent=2)
-                        log(f"CREATE SUCCESS {server_type}@{location}, server id {server['id']}")
-                        notify(f"Created {server_type} in {location}: {server['name']} ({ip}). Billing started.")
-                        sys.exit(0)
+                elif create_missing(combos):
+                    sys.exit(0)
         except ApiError as e:
             log(f"CHECK FAILED (API error): {e}")
             if e.status in (401, 403):
@@ -172,6 +153,44 @@ def main():
         except Exception as e:
             log(f"CHECK FAILED: {e}")
         time.sleep(CHECK_INTERVAL + random.uniform(0, JITTER))
+
+
+def create_missing(combos):
+    """Create servers until COUNT exist in total. Returns True when finished."""
+    # Counting what already exists (label) makes this safe across restarts and partial runs.
+    have = existing_servers()
+    need = COUNT - len(have)
+    log(f"{len(have)}/{COUNT} exist, {max(need, 0)} still needed")
+
+    for server_type, location in combos:
+        while need > 0:
+            try:
+                server = create(server_type, location)
+            except ApiError as e:
+                # sold out meanwhile, or project server limit reached -> next combo / next check
+                log(f"CREATE FAILED {server_type}@{location}: {e}")
+                if e.code in ("resource_limit_exceeded", "server_limit_reached"):
+                    notify(f"Project server limit reached with {COUNT - need}/{COUNT} servers. Ask Hetzner to raise it.")
+                    sys.exit(1)
+                break
+            except Exception as e:
+                # Timeout etc.: the server MIGHT exist. Do not retry blindly.
+                notify(f"Create {server_type}@{location} uncertain ({e}). Check the console!")
+                sys.exit(4)
+            need -= 1
+            ip = server["public_net"]["ipv4"]["ip"]
+            log(f"CREATE SUCCESS {server_type}@{location}, id {server['id']} ({COUNT - need}/{COUNT})")
+            notify(f"Created {server_type} in {location}: {server['name']} ({ip}). {COUNT - need}/{COUNT}. Billing started.")
+
+    if need > 0:
+        return False  # keep watching for the rest
+
+    servers = existing_servers()
+    os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
+    with open(STATE_FILE, "w") as f:
+        json.dump([{"id": x["id"], "name": x["name"], "ip": x["public_net"]["ipv4"]["ip"]} for x in servers], f, indent=2)
+    notify(f"All {COUNT} servers created.")
+    return True
 
 
 if __name__ == "__main__":
