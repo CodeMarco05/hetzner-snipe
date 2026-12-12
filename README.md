@@ -49,7 +49,7 @@ All settings are environment variables, set in `.env` (see `.env.example`).
 | `SSH_KEYS` | empty | Names of SSH keys in your project. If empty, Hetzner emails you a root password |
 | `COUNT` | `5` | Total number of servers to create |
 | `SERVER_NAME_PREFIX` | `snipe` | Prefix for server names |
-| `CHECK_INTERVAL` | `10` | Seconds between stock checks |
+| `CHECK_INTERVAL` | `5` | Seconds between stock checks |
 | `JITTER` | `2` | Random extra seconds added to each interval |
 | `DRY_RUN` | `true` | When `true`, only logs stock and never creates anything |
 | `TELEGRAM_BOT_TOKEN` | empty | Optional, enables Telegram notifications |

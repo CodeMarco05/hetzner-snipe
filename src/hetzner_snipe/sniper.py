@@ -31,7 +31,7 @@ IMAGE = os.environ.get("IMAGE", "ubuntu-24.04")
 SSH_KEYS = env_list("SSH_KEYS", "")                                # names of keys in your project
 COUNT = int(os.environ.get("COUNT", "5"))                          # how many servers to create in total
 SERVER_NAME_PREFIX = os.environ.get("SERVER_NAME_PREFIX", "snipe")
-CHECK_INTERVAL = float(os.environ.get("CHECK_INTERVAL", "10"))     # seconds between checks
+CHECK_INTERVAL = float(os.environ.get("CHECK_INTERVAL", "5"))     # seconds between checks
 JITTER = float(os.environ.get("JITTER", "2"))                      # random extra seconds
 DRY_RUN = os.environ.get("DRY_RUN", "true").lower() in ("1", "true", "yes")  # true = never create
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
